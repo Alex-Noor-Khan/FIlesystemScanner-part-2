@@ -1,87 +1,114 @@
 ﻿using System;
-using System.IO;
-using System.Text.Json;
+using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
+using System.IO;
 
 namespace FilesystemScanner
 {
     public class ReportGenerator
     {
-        private static string FormatBytes(long bytes)
+        private readonly IReadOnlyList<ScanResult> _results;
+
+        public ReportGenerator(IEnumerable<ScanResult> results)
         {
-            string[] suffix = { "B", "KB", "MB", "GB", "TB" };
-            double size = bytes;
-            int i = 0;
-            while (size >= 1024 && i < suffix.Length - 1)
-            {
-                size /= 1024;
-                i++;
-            }
-            return $"{size:0.##} {suffix[i]}";
+            _results = (results ?? Array.Empty<ScanResult>()).ToList();
         }
 
-        public void PrintSummary(ScanResult result)
+        public void GenerateSummary()
         {
-            Console.WriteLine("\n=============================================");
-            Console.WriteLine("           ⚡ FILE SYSTEM SCAN SUMMARY");
-            Console.WriteLine("=============================================");
+            Console.WriteLine("=== Scan Summary ===");
 
-            Console.WriteLine($"\nRoot Path: {result.RootPath}");
-            Console.WriteLine($"Scan Timestamp: {result.ScanTimestamp}");
-            Console.WriteLine($"Total Files Scanned: {result.TotalFiles}");
-            Console.WriteLine($"Total Combined Size: {FormatBytes(result.TotalSizeBytes)}");
-            Console.WriteLine($"Total Errors Logged: {result.Errors.Count}");
+            long totalFiles = _results.Count;
+            long totalBytes = _results.Sum(r => r.File.SizeBytes);
+            int hiddenCount = _results.Count(r => r.File.IsHidden);
+            int noExtensionCount = _results.Count(r => !r.File.HasExtension);
 
-            int hiddenCount = result.ScannedFiles.Count(f => f.IsHidden);
-            int noExtensionCount = result.ScannedFiles.Count(f => string.IsNullOrEmpty(f.Extension));
+            Console.WriteLine($"Total files: {totalFiles}");
+            Console.WriteLine($"Total size: {FormatBytes(totalBytes)}");
+            Console.WriteLine($"Hidden files: {hiddenCount}");
+            Console.WriteLine($"Files with no extension: {noExtensionCount}");
 
-            Console.WriteLine($"Hidden Files Count: {hiddenCount}");
-            Console.WriteLine($"Files with No Extension: {noExtensionCount}");
+            Console.WriteLine("\nFiles per category:");
+            var categories = _results
+                .GroupBy(r => r.File.Category.Name)
+                .OrderByDescending(g => g.Count());
 
-            Console.WriteLine("\nCategory Breakdown:");
-            foreach (var kvp in result.CategoryCounts.OrderByDescending(k => k.Value))
-            {
-                Console.WriteLine($"  {kvp.Key}: {kvp.Value}");
-            }
+            foreach (var g in categories)
+                Console.WriteLine($"{g.Key}: {g.Count()}");
 
-            Console.WriteLine("\n--- Largest Files (Top 10) ---");
-            foreach (var f in result.ScannedFiles.OrderByDescending(f => f.SizeBytes).Take(10))
-            {
-                Console.WriteLine($"  {FormatBytes(f.SizeBytes)} - {f.Name} ({f.FullPath})");
-            }
+            Console.WriteLine("\nTop 10 largest files:");
+            foreach (var r in _results.OrderByDescending(r => r.File.SizeBytes).Take(10))
+                Console.WriteLine($"{FormatBytes(r.File.SizeBytes)} — {r.File.FullPath}");
 
-            Console.WriteLine("\n--- Most Recently Modified Files (Top 10) ---");
-            foreach (var f in result.ScannedFiles.OrderByDescending(f => f.LastModified).Take(10))
-            {
-                Console.WriteLine($"  {f.LastModified} - {f.Name} ({f.FullPath})");
-            }
+            Console.WriteLine("\nTop 10 newest files:");
+            foreach (var r in _results.OrderByDescending(r => r.File.LastModified).Take(10))
+                Console.WriteLine($"{r.File.LastModified:yyyy-MM-dd HH:mm:ss} — {r.File.FullPath}");
+
+            Console.WriteLine("\nTop 10 oldest files:");
+            foreach (var r in _results.OrderBy(r => r.File.LastModified).Take(10))
+                Console.WriteLine($"{r.File.LastModified:yyyy-MM-dd HH:mm:ss} — {r.File.FullPath}");
         }
 
-
-        public void GenerateReports(ScanResult result)
+        public string WriteJsonReport(string rootPath, DateTime timestamp, string outputDirectory)
         {
-            string timestamp = DateTime.Now.ToString("yyyy-MM-dd_HH-mm-ss");
+            Directory.CreateDirectory(outputDirectory);
 
-            string jsonReportPath = $"report_{timestamp}.json";
-            SaveJsonFile(jsonReportPath, result);
+            var dtoList = _results.Select(r => r.ToDto()).ToList();
 
-            string logFilePath = $"scan_log_{timestamp}.json";
-            SaveJsonFile(logFilePath, result.Errors);
-
-            Console.WriteLine($"\nReports saved:");
-            Console.WriteLine($"  JSON Report: {jsonReportPath}");
-            Console.WriteLine($"  Error Log:   {logFilePath}");
-        }
-
-        private void SaveJsonFile<T>(string filePath, T data)
-        {
-            var options = new JsonSerializerOptions
+            var summary = new
             {
-                WriteIndented = true
+                RootPath = rootPath,
+                Timestamp = timestamp,
+                TotalFiles = _results.Count,
+                TotalSizeBytes = _results.Sum(r => r.File.SizeBytes),
+                HiddenFiles = _results.Count(r => r.File.IsHidden),
+                NoExtensionFiles = _results.Count(r => !r.File.HasExtension),
+                CategoryCounts = _results
+                    .GroupBy(r => r.File.Category.Name)
+                    .ToDictionary(g => g.Key, g => g.Count()),
+                LargestTop10 = _results
+                    .OrderByDescending(r => r.File.SizeBytes)
+                    .Take(10)
+                    .Select(r => new { r.File.FullPath, r.File.SizeBytes }),
+                NewestTop10 = _results
+                    .OrderByDescending(r => r.File.LastModified)
+                    .Take(10)
+                    .Select(r => new { r.File.FullPath, r.File.LastModified }),
+                OldestTop10 = _results
+                    .OrderBy(r => r.File.LastModified)
+                    .Take(10)
+                    .Select(r => new { r.File.FullPath, r.File.LastModified })
             };
 
-            string jsonString = JsonSerializer.Serialize(data, options);
-            File.WriteAllText(filePath, jsonString);
+            var report = new
+            {
+                Summary = summary,
+                Files = dtoList
+            };
+
+            var fileName = $"report_{timestamp:yyyy-MM-dd_HH-mm-ss}.json";
+            var fullPath = Path.Combine(outputDirectory, fileName);
+
+            var json = JsonSerializer.Serialize(report, new JsonSerializerOptions
+            {
+                WriteIndented = true
+            });
+
+            File.WriteAllText(fullPath, json);
+            return fullPath;
+        }
+
+        private static string FormatBytes(long bytes)
+        {
+            const double KB = 1024.0;
+            const double MB = KB * 1024;
+            const double GB = MB * 1024;
+
+            if (bytes >= GB) return $"{bytes / GB:0.00} GB";
+            if (bytes >= MB) return $"{bytes / MB:0.00} MB";
+            if (bytes >= KB) return $"{bytes / KB:0.00} KB";
+            return $"{bytes} B";
         }
     }
 }

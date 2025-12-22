@@ -6,32 +6,42 @@ namespace FilesystemScanner
 {
     public class ScanResult
     {
-        public string RootPath { get; set; } = string.Empty;
-        public DateTime ScanTimestamp { get; set; } = DateTime.Now;
+        public ScannedFile File { get; }
 
-        public int TotalFiles { get; set; }
-        public long TotalSizeBytes { get; set; }
-        public Dictionary<FileCategory, int> CategoryCounts { get; set; } = new();
-
-        public List<ScannedFile> ScannedFiles { get; set; } = new();
-        public List<string> Errors { get; set; } = new();
-
-        public void FinalizeStats()
+        public ScanResult(ScannedFile file)
         {
-            TotalFiles = ScannedFiles.Count;
-            TotalSizeBytes = ScannedFiles.Sum(f => f.SizeBytes);
-
-            CategoryCounts = ScannedFiles
-                .GroupBy(f => f.Category)
-                .ToDictionary(g => g.Key, g => g.Count());
-
-            foreach (FileCategory cat in Enum.GetValues(typeof(FileCategory)))
-            {
-                if (!CategoryCounts.ContainsKey(cat))
-                {
-                    CategoryCounts[cat] = 0;
-                }
-            }
+            File = file ?? throw new ArgumentNullException(nameof(file));
         }
+
+        public void Print()
+        {
+            Console.WriteLine($"{File.FullPath} -> {File.Category.Name} ({File.SizeBytes} bytes, modified {File.LastModified:yyyy-MM-dd HH:mm:ss})");
+            File.Category.Describe();
+        }
+
+        public ScanResultDto ToDto()
+        {
+            return new ScanResultDto
+            {
+                Name = File.Name,
+                FullPath = File.FullPath,
+                SizeBytes = File.SizeBytes,
+                LastModified = File.LastModified,
+                Extension = File.Extension,
+                IsHidden = File.IsHidden,
+                Category = File.Category.Name
+            };
+        }
+    }
+
+    public class ScanResultDto
+    {
+        public string Name { get; set; } = "";
+        public string FullPath { get; set; } = "";
+        public long SizeBytes { get; set; }
+        public DateTime LastModified { get; set; }
+        public string Extension { get; set; } = "";
+        public bool IsHidden { get; set; }
+        public string Category { get; set; } = "";
     }
 }

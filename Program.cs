@@ -1,4 +1,5 @@
 ﻿using System;
+using System.IO;
 
 namespace FilesystemScanner
 {
@@ -6,27 +7,60 @@ namespace FilesystemScanner
     {
         static void Main(string[] args)
         {
-            Console.WriteLine("⚡ Filesystem Scanner Utility");
-            Console.WriteLine("-----------------------------");
+            var timestamp = DateTime.Now;
+            var outputDir = Path.Combine(Environment.CurrentDirectory, "scan_outputs");
 
-            Console.Write("Enter a folder path: ");
-            string? path = Console.ReadLine();
+            string rootPath = GetValidPath(args);
 
-            if (!string.IsNullOrEmpty(path) && System.IO.Directory.Exists(path))
-            {
-                FileCategorizer categorizer = new FileCategorizer();
-                Scanner scanner = new Scanner(categorizer);
+            var logger = new ScanLogger();
+            var categorizer = new FileCategorizer();
+            var scanner = new Scanner(categorizer, logger);
 
-                ScanResult result = scanner.ExecuteScan(path);
+            Console.WriteLine($"Scanning recursively: {rootPath}");
+            var results = scanner.ScanDirectory(rootPath, recursive: true);
 
-                ReportGenerator generator = new ReportGenerator();
-                generator.PrintSummary(result);
-                generator.GenerateReports(result);
-            }
+            var report = new ReportGenerator(results);
+            report.GenerateSummary();
+
+            Console.WriteLine("\nError Summary:");
+            if (logger.HasEntries)
+                Console.WriteLine($"{logger.Count} error(s) logged. See log file for details.");
             else
+                Console.WriteLine("No errors encountered during scan.");
+
+            var reportPath = report.WriteJsonReport(rootPath, timestamp, outputDir);
+            var logPath = logger.WriteLog(timestamp, outputDir);
+
+            Console.WriteLine();
+            Console.WriteLine("=== Outputs ===");
+            Console.WriteLine($"Report: {reportPath}");
+            Console.WriteLine($"Log:    {logPath}");
+
+            Console.WriteLine();
+            Console.WriteLine("Done. Press any key to exit.");
+            Console.ReadKey();
+        }
+
+        private static string GetValidPath(string[] args)
+        {
+            while (true)
             {
-                Console.WriteLine("Error: Directory does not exist.");
+                string inputPath = (args != null && args.Length > 0)
+                    ? args[0]
+                    : PromptForPath();
+
+                if (Directory.Exists(inputPath))
+                    return inputPath;
+
+                Console.WriteLine("Error: Path does not exist. Please try again.");
+                args = Array.Empty<string>();
             }
+        }
+
+        private static string PromptForPath()
+        {
+            Console.Write("Enter directory path to scan: ");
+            return Console.ReadLine() ?? string.Empty;
         }
     }
 }

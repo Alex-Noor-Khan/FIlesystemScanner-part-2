@@ -1,30 +1,30 @@
 ﻿using System;
-using System.IO;
 
 namespace FilesystemScanner
 {
     public class ScannedFile
     {
-        public string Name { get; set; } = string.Empty;
-        public string FullPath { get; set; } = string.Empty;
-        public long SizeBytes { get; set; }
-        public DateTime LastModified { get; set; }
-        public string Extension { get; set; } = string.Empty;
-        public bool IsHidden { get; set; }
-        public FileCategory Category { get; set; }
+        public string Name { get; }
+        public string FullPath { get; }
+        public long SizeBytes { get; }
+        public DateTime LastModified { get; }
+        public string Extension { get; }
+        public bool IsHidden { get; }
+        public FileCategoryBase Category { get; }
 
-        public static ScannedFile FromFileInfo(FileInfo info, FileCategorizer categorizer)
+        public bool HasExtension => !string.IsNullOrWhiteSpace(Extension);
+
+        public ScannedFile(string name, string fullPath, long sizeBytes,
+                           DateTime lastModified, string extension,
+                           bool isHidden, FileCategoryBase category)
         {
-            return new ScannedFile
-            {
-                Name = info.Name,
-                FullPath = info.FullName,
-                SizeBytes = info.Length,
-                LastModified = info.LastWriteTime,
-                Extension = info.Extension.ToLowerInvariant(),
-                IsHidden = info.Attributes.HasFlag(FileAttributes.Hidden),
-                Category = categorizer.Categorize(info.Extension.ToLowerInvariant())
-            };
+            Name = name;
+            FullPath = fullPath;
+            SizeBytes = sizeBytes;
+            LastModified = lastModified;
+            Extension = extension;
+            IsHidden = isHidden;
+            Category = category;
         }
     }
 }
